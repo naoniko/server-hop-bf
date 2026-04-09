@@ -1,5 +1,5 @@
 -- ==========================================
--- ⚠️ BLOX FRUITS INVISIBLE SCROLLER AUTO-HOP ⚠️
+-- ⚠️ BLOX FRUITS SMART AUTO-HOPPER CORE ⚠️
 -- HOSTED ON GITHUB
 -- ==========================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -8,11 +8,10 @@ local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local lp = Players.LocalPlayer
 
--- Read variables from your executor (Keeps webhooks private!)
+-- Dynamically read variables from the executor bootstrapper
 local CFG = getgenv().HOP_CFG or {}
 local WEBHOOK = CFG.Webhook or ""
 local TARGET_REGION = CFG.Region or "Oregon"
-local HOP_DELAY = CFG.HopDelay or 60
 local SCRIPT_URL = CFG.ScriptUrl or ""
 
 local req = request or http_request or (syn and syn.request)
@@ -29,7 +28,7 @@ local function sendLog(title, msg, color)
                     title = title,
                     description = msg,
                     color = color or 0x9B59B6,
-                    footer = {text="Invisible Scroller Active"}
+                    footer = {text="Smart Player-Count Hopper"}
                 }}
             })
         })
@@ -49,15 +48,43 @@ local function ghostClick(target)
     end)
 end
 
+-- Extracts the player count from the server label (e.g. "Players: 8/12")
+local function getPlayerCount(joinBtn)
+    local container = joinBtn.Parent
+    if container then
+        for _, obj in pairs(container:GetDescendants()) do
+            if obj:IsA("TextLabel") then
+                local count = string.match(obj.Text, "Players: (%d+)/")
+                if count then return tonumber(count) end
+            end
+        end
+    end
+    return 0 -- Default to 0 if it fails to read
+end
+
 local function executeMasterHop()
-    -- 1. TEAM SELECTION / AFK WAITING PHASE
-    sendLog("⏳ Script Initialized", "Sleeping for " .. HOP_DELAY .. " seconds to allow Team Selection and map rendering...", 0x3498DB)
-    task.wait(HOP_DELAY)
-
     local PlayerGui = lp:WaitForChild("PlayerGui")
-    sendLog("🔍 Invisible Scan", "Waking up! Searching for background UI elements...", 0xF1C40F)
+    local main = PlayerGui:WaitForChild("Main")
+    local browserFrame = main:FindFirstChild("ServerBrowser")
 
-    -- 2. DYNAMIC SCAN (No Terminal Opening Required)
+    -- 1. LEGITIMATE TERMINAL OPENER (Fixes the "Refreshing..." infinite loop)
+    if browserFrame and not browserFrame.Visible then
+        sendLog("🔍 Scanning", "Hunting for the physical Terminal button to trigger game network...", 0x3498DB)
+        for _, obj in pairs(PlayerGui:GetDescendants()) do
+            if obj:IsA("ImageButton") and obj.AbsolutePosition.X > 0 then
+                local name = string.lower(obj.Name)
+                if string.find(name, "server") or string.find(name, "browser") then
+                    if not obj:IsDescendantOf(browserFrame) then
+                        ghostClick(obj) 
+                        break
+                    end
+                end
+            end
+        end
+        task.wait(1.5) -- Wait for the animation to open and network to connect
+    end
+
+    -- 2. DYNAMIC SCAN
     local regionBox, refreshButton = nil, nil
     for _, obj in pairs(PlayerGui:GetDescendants()) do
         pcall(function()
@@ -75,9 +102,11 @@ local function executeMasterHop()
         end)
     end
 
-    if not regionBox or not refreshButton then return sendLog("❌ Failed", "Could not find background UI elements. Did the HUD load?", 0xE74C3C) end
+    if not regionBox or not refreshButton then 
+        return sendLog("❌ Failed", "Could not find UI. Manual tap required.", 0xE74C3C) 
+    end
 
-    -- 3. INJECT & REFRESH (Background)
+    -- 3. INJECT & REFRESH
     regionBox.Text = TARGET_REGION
     pcall(function()
         if getconnections then for _, conn in pairs(getconnections(regionBox.FocusLost)) do conn:Fire(true) end end
@@ -86,11 +115,11 @@ local function executeMasterHop()
 
     task.wait(0.5)
     ghostClick(refreshButton)
-    sendLog("⏳ Refreshing", "Injected " .. TARGET_REGION .. " invisibly. Waiting 3s for game to load servers...", 0x3498DB)
+    sendLog("⏳ Loading Servers", "Injected " .. TARGET_REGION .. ". Waiting 3 seconds for list to populate...", 0xF1C40F)
     
-    task.wait(3) -- Give Blox Fruits extra time to fetch the list
+    task.wait(3)
 
-    -- 4. GATHER ALL BUTTONS
+    -- 4. SMART PLAYER-COUNT FILTER
     local joinButtons = {}
     for _, obj in pairs(PlayerGui:GetDescendants()) do
         pcall(function()
@@ -103,37 +132,35 @@ local function executeMasterHop()
         end)
     end
 
-    -- Filter out the hidden (0,0) templates
     local validJoins = {}
     for _, btn in pairs(joinButtons) do
-        if btn.AbsolutePosition.Y > 0 then
-            table.insert(validJoins, btn)
+        if btn.AbsolutePosition.X > 0 and btn.AbsolutePosition.Y > 0 then
+            local count = getPlayerCount(btn)
+            -- ONLY accept servers that have 6, 7, 8, or 9 players to avoid Error 769!
+            if count >= 6 and count <= 9 then
+                table.insert(validJoins, btn)
+            end
         end
     end
 
-    -- 5. THE BOTTOM SCROLLER (Reverse Click)
+    -- 5. EXECUTE HOP
     if #validJoins > 0 then
-        sendLog("🚀 Target Locked", "Found " .. #validJoins .. " servers. Re-executing script and ghosting into the bottom servers!", 0x2ECC71)
+        sendLog("🚀 Target Locked", "Found " .. #validJoins .. " servers with perfect capacity (6-9 players). Spamming teleports now!", 0x2ECC71)
         
-        -- Queue the script for the next server so it creates an infinite loop
+        -- Auto-Re-Execution via bootstrapper link
         local queue_teleport = queue_on_teleport or (syn and syn.queue_on_teleport)
         if queue_teleport and SCRIPT_URL ~= "" then
             pcall(function() queue_teleport("loadstring(game:HttpGet('" .. SCRIPT_URL .. "'))()") end)
         end
 
-        -- Loop backwards! Start at the very last button and go up.
         local limit = math.min(3, #validJoins)
-        local startIndex = #validJoins
-        local endIndex = #validJoins - limit + 1
-        
-        for i = startIndex, endIndex, -1 do
+        for i = 1, limit do
             ghostClick(validJoins[i])
             task.wait(0.3)
         end
     else
-        sendLog("❌ Empty", "No Join buttons found in the background. The server list might be empty.", 0xE74C3C)
+        sendLog("❌ No Ideal Servers", "Could not find any servers with 6-9 players. Try running it again.", 0xE74C3C)
     end
 end
 
 executeMasterHop()
-
